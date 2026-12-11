@@ -1,0 +1,16 @@
+# THE CARTRIDGE IS NOT IN THIS REPOSITORY. Basketball is Atari's (1978, Alan
+# Miller). Bring your own dump; rom/README.md gives the md5 the build checks.
+# The disassembly is generated from it on every build and is not committed.
+rom/*
+!rom/README.md
+
+# Build output: every image in here embeds the game.
+build/
+
+# The C relay's binary.
+server/c/bk-relay
+
+__pycache__/
+*.pyc
+*.swp
+*~
