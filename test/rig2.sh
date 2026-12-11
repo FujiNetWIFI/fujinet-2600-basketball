@@ -28,7 +28,7 @@ for i in 1 2; do
     printf 'TCP://10.9.%d.1:%d/' "$i" "$port" > "$OUT/rt$i/SD/FujiNet/0001011d.key"
 done
 export OUT SECS HERE ROM DOWN1="${DOWN1:-}" UP1="${UP1:-}" DOWN2="${DOWN2:-}" UP2="${UP2:-}"
-export HICCUP="${HICCUP:-}" RELAYARGS="${RELAYARGS:-}" RELAY="${RELAY:-py}" DUMPAT="${DUMPAT:-}" SNAPAT="${SNAPAT:-}" POKE1="${POKE1:-}" POKE2="${POKE2:-}" SET1="${SET1:-}" SET2="${SET2:-}" RESET1="${RESET1:-}" RESET2="${RESET2:-}"
+export HICCUP="${HICCUP:-}" RELAYARGS="${RELAYARGS:-}" RELAY="${RELAY:-py}" DUMPAT="${DUMPAT:-}" SNAPAT="${SNAPAT:-}" POKE1="${POKE1:-}" POKE2="${POKE2:-}" SET1="${SET1:-}" SET2="${SET2:-}" RESET1="${RESET1:-}" RESET2="${RESET2:-}" FIRE1="${FIRE1:-}" FIRE2="${FIRE2:-}" SECS1="${SECS1:-}" SECS2="${SECS2:-}"
 exec unshare -rn bash -c '
     set -e
     ip link set lo up
@@ -47,8 +47,8 @@ exec unshare -rn bash -c '
     for i in 1 2; do
         unshare -n bash -c "echo \$\$ > $OUT/c$i.pid
             while [ ! -e $OUT/c$i.go ]; do sleep 0.05; done
-            exec env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy FUJINET_LIB_DIR=$OUT/rt$i SEED=$i DUMPAT=$DUMPAT SNAPAT=$SNAPAT POKEAT=\${POKE$i:-} SETAT=\${SET$i:-} RESETAT=\${RESET$i:-} \
-                timeout $((SECS + 40)) $HERE/build/bkrig $OUT/c$i $ROM $OUT/rt$i/libfujinet.so $OUT/rt$i $SECS" \
+            exec env SDL_VIDEODRIVER=dummy SDL_AUDIODRIVER=dummy FUJINET_LIB_DIR=$OUT/rt$i SEED=$i DUMPAT=$DUMPAT SNAPAT=$SNAPAT POKEAT=\${POKE$i:-} SETAT=\${SET$i:-} RESETAT=\${RESET$i:-} FIREAT=\${FIRE$i:-} \
+                timeout $((SECS + 40)) $HERE/build/bkrig $OUT/c$i $ROM $OUT/rt$i/libfujinet.so $OUT/rt$i \${SECS$i:-$SECS}" \
             > "$OUT/c$i.out" 2>&1 &
         pids="$pids $!"
         for k in $(seq 100); do [ -s "$OUT/c$i.pid" ] && break; sleep 0.05; done

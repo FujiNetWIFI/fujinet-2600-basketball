@@ -105,18 +105,42 @@ Consequences:
 | `make server-diff` | The C relay against the Python reference |
 | `make rig`, `make wan`, `make repair` | Two real Stella consoles in their own network namespaces, real time. Run these on a quiet host. |
 
-## 5. Numbers (Stella rig, 90 s matches, Python relay)
+## 5. Numbers
 
-Each console's percentage is its share of frames that ran the game logic.
+**Live matches.** Two Stella consoles on the C relay, 90 s each. The
+percentage is each console's share of frames that ran the game logic, over
+the match's steady part: the first and last three seconds are left out (see
+test/wan.sh for why).
 
-| Profile | Console 1 | Console 2 | Checksums | D |
-|---|---|---|---|---|
-| LAN | 99.88% | 99.92% | all agree | 2→1→2 |
-| 20±5 ms each way | 99.86% | 99.90% | all agree | 2→1→2→3 |
-| 40±10 ms each way | 99.90% | 99.36% | all agree | 2→1→2→3 |
-| 20±5 ms plus a 200 ms hiccup every 10 s on console 2 | 99.88% | 99.44% | all agree | 2→3→4→3→4 |
+| Profile | Console 1 | Console 2 | Checksums |
+|---|---|---|---|
+| LAN | 99.90% (5 stall frames) | 99.98% (1) | 189 agree |
+| 20±5 ms each way | 99.97% (1 in 50 s) | 99.93% (2) | all agree |
+| 40±10 ms each way | 99.98% (1) | 99.92% (4) | 189 agree |
+| 20±5 ms plus a 200 ms hiccup every 10 s on console 2 | **100.00% (0)** | 99.86% (7) | 193 agree |
 
-- In the hiccup profile, console 1's stalls are only the start-up's, so the
-  other player never froze.
-- The simulator puts input latency at about 133-200 ms median on a 20 ms link,
-  and 333 ms with the hiccup.
+- The 20 ms row is a rerun on a quiet host; a run during a CI load spike
+  gave 99.5-99.7%.
+- In the hiccup profile the other player never froze, and D settled at 4-5.
+
+**Every frame.**
+- A 3000-frame match: all 262 lines.
+- The waiting screen: 899 of 900 frames at 262; the other is 271, at the
+  CONNECTING to WAITING change.
+- A whole game against stock (`make fulldet`): 16392 logic frames identical.
+
+**Paths seen working in Stella:**
+- the waiting screen;
+- the VS screen;
+- the opponent-left screen, then FIRE to find another opponent;
+- RESET on the waiting screen to play alone;
+- no relay at all: NO NETWORK, then the stock game;
+- repair: one console's RAM nudged, then SYNC, the snapshot and GO, and
+  every checksum agreed afterwards;
+- game over and rematch: RESET is ignored while the clock runs, and after
+  0:00 one console's RESET restarts both.
+
+**Simulated** (`bk_sim.py`, a cart at 5 ms a transaction): input latency is
+about 133-200 ms median on a 20 ms link, and 333 ms with the hiccup.
+
+**Next:** a two-cart match on real hardware, then the relay journal (stall reports, D over time, checksums).

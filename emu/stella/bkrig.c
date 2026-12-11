@@ -77,7 +77,7 @@ int main(int argc, char **argv)
     double secs, t0, snap[16];
     int nsnap = 0, si = 0, nobot = getenv("NOBOT") != NULL, ndump = 0, dumpi = 0;
     double dumpat[16];
-    double fireat = getenv("FIREAT") ? atof(getenv("FIREAT")) : -1;
+    double fireat = getenv("FIREAT") && *getenv("FIREAT") ? atof(getenv("FIREAT")) : -1;
     double pokeat = -1, setat = -1, rstat = getenv("RESETAT") && *getenv("RESETAT") ? atof(getenv("RESETAT")) : -1;
     int seta[8], setv[8], nset = 0;
     if (getenv("SETAT") && *getenv("SETAT")) {
