@@ -410,7 +410,9 @@ class Server:
         log("match over (%s): %s; %d records, stalls %s, D now %d, %s", why,
             " vs ".join(s.c.name for s in m.sides), m.stats["records"],
             "/".join(str(s.stalls) for s in m.sides), m.d,
-            dict((k, v) for k, v in m.stats.items() if k != "records"))
+            "{" + ", ".join("'%s': %d" % (k, m.stats[k]) for k in
+                            ("stalls", "raised", "lowered", "crc_ok", "crc_bad", "repairs")
+                            if m.stats[k]) + "}")
         for s in m.sides:
             s.c.match = None
 

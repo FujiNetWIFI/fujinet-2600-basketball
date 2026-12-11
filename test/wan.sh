@@ -10,7 +10,7 @@ run() {  # run NAME env...
     env "$@" "$HERE/test/rig2.sh" "$OUT/$name" "$SECS" >/dev/null 2>&1
     printf '%-14s' "$name"
     for i in 1 2; do
-        sed -n 's/^SUMMARY play \([0-9]*\) frames: logic [0-9]* (\([0-9.]*\)%), stall frames \([0-9]*\), most in one look \([0-9]*\)/c'"$i"' \2%% stalls \3 (max \4)/p' \
+        sed -n 's/^SUMMARY play \([0-9]*\) frames: logic [0-9]* (\([0-9.]*\)%), stall frames \([0-9]*\), most in one look \([0-9]*\)/c'"$i"' \2% stalls \3/p' \
             "$OUT/$name/c$i/rig.log" | tr '\n' ' '
     done
     grep -o "crc_ok': [0-9]*\|crc_bad': [0-9]*" "$OUT/$name/relay.log" | tail -2 | tr '\n' ' '

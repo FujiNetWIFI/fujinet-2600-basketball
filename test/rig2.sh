@@ -11,6 +11,7 @@
 #   HICCUP=MS,PERIOD      console 2 goes through tools/hiccup_proxy.py
 #   RELAYARGS             extra relay options
 #   ROM                   default build/basketball.bin
+#   RELAY=c               the C relay (server/c/bk-relay) instead of the Python
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")/.." && pwd)
 OUT=$(realpath -m "$1"); SECS=${2:-60}
@@ -27,11 +28,15 @@ for i in 1 2; do
     printf 'TCP://10.9.%d.1:%d/' "$i" "$port" > "$OUT/rt$i/SD/FujiNet/0001011d.key"
 done
 export OUT SECS HERE ROM DOWN1="${DOWN1:-}" UP1="${UP1:-}" DOWN2="${DOWN2:-}" UP2="${UP2:-}"
-export HICCUP="${HICCUP:-}" RELAYARGS="${RELAYARGS:-}" DUMPAT="${DUMPAT:-}" SNAPAT="${SNAPAT:-}" POKE1="${POKE1:-}" POKE2="${POKE2:-}"
+export HICCUP="${HICCUP:-}" RELAYARGS="${RELAYARGS:-}" RELAY="${RELAY:-py}" DUMPAT="${DUMPAT:-}" SNAPAT="${SNAPAT:-}" POKE1="${POKE1:-}" POKE2="${POKE2:-}"
 exec unshare -rn bash -c '
     set -e
     ip link set lo up
-    python3 -u "$HERE/server/bk_relay_server.py" --port 9606 $RELAYARGS > "$OUT/relay.log" 2>&1 &
+    if [ "$RELAY" = c ]; then
+        "$HERE/server/c/bk-relay" --port 9606 $RELAYARGS > "$OUT/relay.log" 2>&1 &
+    else
+        python3 -u "$HERE/server/bk_relay_server.py" --port 9606 $RELAYARGS > "$OUT/relay.log" 2>&1 &
+    fi
     if [ -n "$HICCUP" ]; then
         python3 -u "$HERE/tools/hiccup_proxy.py" 9616 127.0.0.1:9606 ${HICCUP%,*} ${HICCUP#*,} \
             > "$OUT/proxy.log" 2>&1 &

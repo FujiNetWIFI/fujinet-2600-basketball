@@ -14,7 +14,7 @@ FRAMES  ?= 3000
 FULL    ?= 16400                # a whole 4:00 game, and then some
 
 .PHONY: all verify-org solo stockin probe rigbin det stall fulldet frames sim \
-        rig wan repair ladder clean
+        rig wan repair relay server-diff ladder clean
 
 all:
 	./build.sh
@@ -84,8 +84,8 @@ rig: all rigbin
 	grep -h "SUMMARY\|left play" $(SCR)/rig/c1/rig.log $(SCR)/rig/c2/rig.log
 	grep "match over\|MISMATCH" $(SCR)/rig/relay.log
 
-wan: all rigbin
-	test/wan.sh $(SCR)/wan 90
+wan: all rigbin relay
+	RELAY=$${RELAY:-c} test/wan.sh $(SCR)/wan 90
 
 # repair: console 2's player 0 X nudged at 20 s. The relay must see the
 # checksums part, freeze both, copy the host's state to the guest, and every
@@ -95,7 +95,14 @@ repair: all rigbin
 	grep "MISMATCH\|repair\|match over" $(SCR)/repair/relay.log
 	grep -h "POKE\|SUMMARY" $(SCR)/repair/c1/rig.log $(SCR)/repair/c2/rig.log
 
-ladder: verify-org det stall sim
+# The C relay, warnings as errors; server-diff holds it to the Python one.
+relay:
+	$(MAKE) -C server/c strict
+
+server-diff: relay
+	unshare -rn bash -c 'ip link set lo up; python3 tools/server_diff.py'
+
+ladder: verify-org det stall sim server-diff
 
 clean:
 	rm -rf build
