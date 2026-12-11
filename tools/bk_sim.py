@@ -160,7 +160,10 @@ class Console:
                     del self.rxbuf[:2]
                 self.known = max(0, self.known - 1)
         lag = self.sim.cartlag()
-        if self.pend is not None:
+        if self.n is None and self.known > 0:
+            # the next record first: it is what the next boundary waits on
+            self.trans = ("R", t + lag, None)
+        elif self.pend is not None:
             w, stamp = self.pend
             status = min(self.known, 15) | (0x20 if self.stalled_since_write else 0)
             self.stalled_since_write = False
@@ -170,8 +173,6 @@ class Console:
             self.pend = None
             self.sim.to_relay(self.idx, t, bytes([stamp, w, 0, status]))
             self.trans = ("W", t + lag, None)
-        elif self.n is None and self.known > 0:
-            self.trans = ("R", t + lag, None)
         elif self.known == 0:
             self.trans = ("S", t + lag, None)
 
@@ -225,8 +226,8 @@ class Sim:
         # consoles start when their first record could have arrived: offset
         # phases, as real ones are
         for i, c in enumerate(self.cons):
-            t0 = 0.05 + self.rng.uniform(0, FRAME)
-            for k in range(int(self.a.secs / FRAME)):
+            t0 = self.srv.args.start_delay + self.rng.uniform(0, FRAME)
+            for k in range(int((self.a.secs - t0) / FRAME) - 2):
                 self.push(t0 + k * FRAME + VB_AT * FRAME, c.band_vb, )
                 self.push(t0 + k * FRAME + OS_AT * FRAME, c.overscan, )
         t = 0.0

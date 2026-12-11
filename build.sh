@@ -107,6 +107,7 @@ gencfg() {  # gencfg <solo>
     } > build/endpoint.inc
     python3 tools/mkdigits.py "$ROM" > build/digits.inc
     python3 tools/mkcrc.py > build/crc.inc
+    python3 tools/mkcrc.py --cells > build/cells.inc
 }
 
 # The stock game in a bank (bank 3, and the patch audit's baseline), and the
@@ -131,11 +132,16 @@ client() {  # client <solo> <out>
 TOBOOTL,FNRW,FNARM,FNCHK,FNBEG,FNPB,FNPW,FNACK > build/tail.inc
     tail -1 build/tail.inc | sed 's/^; */  tail: /'
     gamebanks
-    for b in bkboot bknet; do
-        assemble "$b"
-        python3 tools/checkbanks.py "build/$b.lst" $((0x1800)) "$b"
-        bank "$b" '$1000-$17FF'
-    done
+    assemble bkboot
+    # bank 0 ends with the 36-column kernel's way back at $17FD; what it has
+    # free is what lies below that.
+    end=$(grep -o 'BOOTEND :[^|]*' build/bkboot.lst | grep -o '[0-9A-F]\{4\}' | head -1)
+    printf '  bkboot   $1000-$%s, %d of 2045 bytes (%d spare)\n' "$end" \
+        $((0x$end - 0x1000)) $((0x17FD - 0x$end))
+    bank bkboot '$1000-$17FF'
+    assemble bknet
+    python3 tools/checkbanks.py build/bknet.lst $((0x1800)) bknet
+    bank bknet '$1000-$17FF'
     bank bktail '$1800-$1FFF'
     head -c $((3 * 2048)) /dev/zero | tr '\0' '\377' > build/spare.bin
     cat build/bkboot.bin build/bkgame.bin build/bknet.bin build/bk_win.bin \

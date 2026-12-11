@@ -69,6 +69,8 @@ NS_IDLE EQU     0
 NS_WACK EQU     1
 NS_SACK EQU     2
 NS_RACK EQU     3
+NS_APPLY EQU    4               ; a repair's snapshot: 4 the first half, 5 the
+                                ;   second, in the overscan (bknet's APPLY)
 
 ; ---------------- the session's RAM ----------------
 ; Bank 0 runs before a match and after one, never during: the game's cells are
@@ -117,3 +119,18 @@ SE_NONET EQU    4               ; nothing to connect with, or it failed
 ; Bank 0's fixed entries.
 B_COLD  EQU     $1000           ; power-on
 B_LEAVE EQU     $1003           ; a match ended: SERR says why
+SCOL    EQU     $D3             ; SAY: the column the text starts at
+SINK    EQU     $D4             ; SAY: the ink, 0 = white
+STIMER  EQU     $D5             ; a screen's frame countdown
+
+; ---------------- the session's constants ----------------
+BKAPPKEY EQU    29              ; $1D: the room's URL, written by the Lobby
+AKNAMEK EQU     0               ; the FujiNet's username
+PB_NAME EQU     5               ; FP_SEL0: path buffer 0, the username
+PB_URL  EQU     6               ; FP_SEL1: path buffer 1, the room's URL
+NAMEMIN EQU     2
+NAMEMAX EQU     8
+STARTLEN EQU    13              ; len, type, role, opponent(8), d, pad
+VSFRAMES EQU    120             ; the VS screen: the relay starts the match
+                                ;   two seconds after START (--start-delay)
+QUANT   EQU     34              ; frames per FNTMO quantum (~0.57 s)

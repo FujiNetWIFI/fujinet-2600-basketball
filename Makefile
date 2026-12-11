@@ -13,7 +13,8 @@ PROBE   := build/bkprobe
 FRAMES  ?= 3000
 FULL    ?= 16400                # a whole 4:00 game, and then some
 
-.PHONY: all verify-org solo stockin probe det stall fulldet frames ladder clean
+.PHONY: all verify-org solo stockin probe rigbin det stall fulldet frames sim \
+        rig wan repair ladder clean
 
 all:
 	./build.sh
@@ -31,6 +32,11 @@ $(PROBE): emu/stella/bkprobe.c
 	emu/stella/build.sh bkprobe
 
 probe: $(PROBE)
+
+build/bkrig: emu/stella/bkrig.c
+	emu/stella/build.sh bkrig
+
+rigbin: build/bkrig
 
 # det: the stock game (inputs in RAM) and bank 2 with records the harness
 # writes, fed the same ticks: the RAM after every logic frame must agree, the
@@ -65,7 +71,31 @@ frames: all $(PROBE)
 	mkdir -p $(SCR)/f
 	FRAMEPC=109B BANK=1 $(PROBE) $(SCR)/f build/basketball.bin 600 | grep -v '^$$'
 
-ladder: verify-org det stall
+# sim: the relay's pacing against two modelled consoles (no emulator): the
+# streams must be identical and every input change delivered.
+sim:
+	python3 tools/bk_sim.py --secs 300 --cartlag 5,2 | head -4
+	python3 tools/bk_sim.py --secs 300 --cartlag 5,2 --hiccup 1,200,10 | head -4
+
+# rig: two consoles, one private relay, 60 s; wan: the four link profiles.
+# Real-time: check `uptime` first, a loaded host makes stalls of its own.
+rig: all rigbin
+	test/rig2.sh $(SCR)/rig 60
+	grep -h "SUMMARY\|left play" $(SCR)/rig/c1/rig.log $(SCR)/rig/c2/rig.log
+	grep "match over\|MISMATCH" $(SCR)/rig/relay.log
+
+wan: all rigbin
+	test/wan.sh $(SCR)/wan 90
+
+# repair: console 2's player 0 X nudged at 20 s. The relay must see the
+# checksums part, freeze both, copy the host's state to the guest, and every
+# checksum after GO must agree.
+repair: all rigbin
+	POKE2=20:D6:5 test/rig2.sh $(SCR)/repair 50
+	grep "MISMATCH\|repair\|match over" $(SCR)/repair/relay.log
+	grep -h "POKE\|SUMMARY" $(SCR)/repair/c1/rig.log $(SCR)/repair/c2/rig.log
+
+ladder: verify-org det stall sim
 
 clean:
 	rm -rf build

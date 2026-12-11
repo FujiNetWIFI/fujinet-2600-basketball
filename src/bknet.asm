@@ -51,6 +51,14 @@ NOS0:   dex                     ;   not at its edge (bkprobe: line 255, cycle
         bne     NOS0            ;   ~40), so polling jitter cannot cross it
         lda     #OSTIM
         sta     TIM64T
+        IF      BKSOLO=0
+        lda     NST
+        and     #NST_ST
+        cmp     #NS_APPLY
+        bcc     NO0
+        jsr     APPLY           ; a repair's snapshot, half a frame at a time
+NO0:
+        ENDIF
         jsr     DIGITS
 ; The local fire button, every frame: a press that comes and goes inside a
 ; tick is still that tick's press.
@@ -205,9 +213,43 @@ BDGONE: lda     #SE_LOST
 BDCTL:  lda     N0
         and     #$3F
         cmp     #WC_LEFT
-        bne     BDC2
+        bne     BDC1
         lda     #SE_LEFT
         jmp     LEAVE
+BDC1:
+        IF      BKSOLO=0
+; A REPAIR. The relay found the two consoles' checksums apart and froze them
+; both at this record. The host sends its state (the checksummed cells) and
+; the guest takes it; GO, when both are the same again. None of these records
+; is a tick, and the frames in between stall.
+        cmp     #WC_SYNCH
+        bne     BDC3
+        lda     #0
+        sta     PEND            ; the snapshot's chunk 0 is next
+        lda     FLG
+        ora     #F_REPR|F_BLOB  ; the host takes no snapshot itself
+        bne     BDEAT
+BDC3:   cmp     #WC_SYNCG
+        bne     BDC4
+        lda     FLG
+        ora     #F_REPR
+        and     #(~F_BLOB)&$FF
+        bne     BDEAT
+BDC4:   cmp     #WC_GO
+        bne     BDC2
+        lda     #IW_IDLE
+        sta     PEND
+        lda     FLG
+        and     #(~(F_REPR|F_BLOB))&$FF
+BDEAT:  ora     #F_STALL        ; the record is used; the boundary is not
+        sta     FLG
+        lda     NST
+        and     #(~NST_NV)&$FF
+        sta     NST
+        lda     #0
+        sta     WDOG
+        rts
+        ENDIF
 BDC2:   lda     #SE_PROTO
         jmp     LEAVE
 
@@ -261,20 +303,21 @@ CP2:
         beq     CP3
         lda     $F1
         cmp     PEND
-        beq     CP9
+        bne     CP3
+        jmp     CP9             ; (the inline checksum puts CP9 out of reach)
 CP3:
 ; A WRITE still pending is never overwritten -- a tap is never lost -- but its
 ; checksum no longer belongs to the stamp it will be sent with.
         lda     FLG
         and     #F_WPEND
         beq     CP4
-        lda     FLG
-        ora     #F_STALE
+        ora     #F_STALE        ; (A = F_WPEND, still set)
+        ora     FLG
         sta     FLG
         jmp     CP9
 CP4:    lda     $F1
         sta     PEND
-        jsr     BKCRC
+        INCLUDE "crc.inc"
         sta     CRCV
         lda     FLG
         ora     #F_WPEND
@@ -286,11 +329,56 @@ CP9:    lda     FLG
         sta     FLG
         rts
 
-        INCLUDE "crc.inc"
-
 ; ===========================================================================
 ; The transport.
 ; ===========================================================================
+
+; THE STACK. The game owns $FD-$FF and the netcode $F8-$FB, so bank 2 (entered
+; with S = $FF) may call two deep and no deeper: NWAIT -> NSTEP, BOUND ->
+; CAPTURE. Everything below that is a macro. The first live match lost its
+; sequence number and its watchdog to a fourth level of FNRW.
+
+; RW reg -- register reg = A: arm (data ignored), then commit.
+RW      MACRO   reg
+        sta     FNRSEL+reg
+        sta     FNCMT
+        ENDM
+
+; BEGIN cmd,npar -- device N1:, the command, the parameter count, TX rewound.
+BEGIN   MACRO   cmd,npar
+        lda     #NETDEV
+        RW      FR_DEV
+        lda     #cmd
+        RW      FR_CMD
+        lda     #npar
+        RW      FR_NPAR
+        lda     #0
+        RW      FR_DRST
+        ENDM
+
+; SETST st -- state st into NST's low bits.
+SETST   MACRO   st
+        lda     NST
+        and     #(~NST_ST)&$FF
+        IF      st<>0
+        ora     #st
+        ENDIF
+        sta     NST
+        ENDM
+
+; LAUNCH st -- go to state st and commit the transaction. The sequence number
+; is the CARTRIDGE'S ACKSEQ + 1, never a counter of ours: a console RESET does
+; not reset the cartridge.
+LAUNCH  MACRO   st
+        SETST   st
+        lda     FNACKS
+        clc
+        adc     #1
+        bne     *+4
+        lda     #1              ; 0 is "never used"
+        sta     NSEQ
+        RW      FR_SEQ
+        ENDM
 
 ; NWAIT -- steps while the band lasts. The band's EXPIRY is tested before its
 ; value (Dodge 'Em's PORTING.md 14): past the underflow INTIM reads large
@@ -305,80 +393,122 @@ NW1:    lda     INTIM
         bpl     NW1
 NW9:    rts
 
-; NSTEP -- one bounded step, dispatched through RTS.
+; NSTEP -- one bounded step. A compare chain, not the RTS trick: that pushes.
 NSTEP:  lda     NST
         and     #NST_ST
-        asl     a
-        tax
-        lda     NSJT+1,x
-        pha
-        lda     NSJT,x
-        pha
-        rts
-NSJT:   DW      NSIDLE-1
-        DW      NSWACK-1
-        DW      NSSACK-1
-        DW      NSRACK-1
-
-; NSET -- state A into NST's low bits.
-NSET:   sta     $F1
-        lda     NST
-        and     #(~NST_ST)&$FF
-        ora     $F1
-        sta     NST
-        rts
-
-; NLNCH -- commit the transaction and go to state A. The sequence number is
-; the CARTRIDGE'S ACKSEQ + 1, never a counter of ours: a console RESET does
-; not reset the cartridge.
-NLNCH:  jsr     NSET
-        lda     FNACKS
-        clc
-        adc     #1
-        bne     NL1
-        lda     #1              ; 0 is "never used"
-NL1:    sta     NSEQ
-        ldx     #FR_SEQ
-        jmp     FNRW
-
-; NBEGIN -- device N1:, command A, X parameters; the TX stream rewound.
-NBEGIN: pha
-        txa
-        ldx     #FR_NPAR
-        jsr     FNRW
-        pla
-        ldx     #FR_CMD
-        jsr     FNRW
-        lda     #NETDEV
-        ldx     #FR_DEV
-        jsr     FNRW
-        lda     #0
-        ldx     #FR_DRST
-        jmp     FNRW
+        bne     NS1
+        jmp     NSIDLE
+NS1:    cmp     #NS_WACK
+        bne     NS2
+        jmp     NSWACK
+NS2:    cmp     #NS_SACK
+        bne     NS3
+        jmp     NSSACK
+NS3:    cmp     #NS_RACK
+        bne     NS4
+        jmp     NSRACK
+NS4:    rts                     ; APPLY: the overscan's, not a step's
 
 ; ---------------------------------------------------------------------------
 ; IDLE -- what next. A WRITE first: the relay is waiting for it. Then the
 ; next record if one is known to be waiting, else ask how many are.
 NSIDLE: lda     FLG
-        and     #F_WPEND
-        bne     NIW
-        lda     NST
-        and     #NST_NV
-        bne     NI2
+        and     #F_REPR
+        beq     NI1
+        lda     PEND            ; the host, with its snapshot still to send
+        cmp     #$40
+        bcs     NI0
+        jmp     NISNAP
+NI0:    lda     FLG
+        and     #F_BLOB
+        bne     NI1
+; The guest, before the snapshot: nothing else may be read, or the blob would
+; be taken for records. STATUS until all of it is there, then one READ.
         lda     NST
         and     #NST_BL
-        bne     NIR
+        cmp     #NST_BL
+        beq     NIBLOB
         jmp     NIS
-NI2:    lda     NST             ; the next record is in hand: keep the count
-        and     #NST_BL         ;   of what waits behind it fresh, which is
-        bne     NI9             ;   also what the relay paces by
-        jmp     NIS
-NI9:    rts
+NIBLOB: BEGIN   NCREAD,1
+        lda     #2
+        sta     FNTX
+        lda     #SNAPN
+        sta     FNTX
+        lda     #0
+        sta     FNTX
+        LAUNCH  NS_RACK
+        rts
+; THE NEXT RECORD FIRST: it is what the next boundary waits on, and a WRITE
+; queued ahead of it was the one thing bk_sim.py found that made a slow cart
+; stall (17 ms a transaction: 48 stalls in 5 minutes before, 3 after). A late
+; WRITE only delays this console's own input by a band.
+NI1:    lda     NST
+        and     #NST_NV
+        bne     NI1A            ; N full: nothing to read into
+        lda     NST
+        and     #NST_BL
+        beq     NI1A            ; nothing known to be waiting
+        jmp     NIR
+NI1A:   lda     FLG
+        and     #F_WPEND
+        beq     NI1B
+        jmp     NIW
+NI1B:   lda     NST             ; nothing known waiting: ask (N full or not:
+        and     #NST_BL         ;   with N full, the answer is what the next
+        beq     NIS             ;   READ goes on, and what the relay paces by)
+        rts
+
+; STATUS: parameters (1, 0), each a size byte and a value.
+NIS:    BEGIN   NCSTAT,2
+        lda     #1
+        sta     FNTX
+        sta     FNTX
+        sta     FNTX
+        lda     #0
+        sta     FNTX
+        LAUNCH  NS_SACK
+        rts
+
+; The host's snapshot: one WRITE of len, type and SNAPN cells, built eight
+; cells a step (each about 200 cycles, inside the band's gate) and committed
+; with the last. PEND counts the steps; a wire byte always has bit 6 set, so
+; PEND below $40 cannot be one.
+NISNAP: lda     PEND
+        bne     NISN1
+        BEGIN   NCWRITE,1
+        lda     #2
+        sta     FNTX
+        lda     #SNAPN+2
+        sta     FNTX
+        lda     #0
+        sta     FNTX
+        lda     #SNAPN+1
+        sta     FNTX
+        lda     #WT_SNAP
+        sta     FNTX
+NISN1:  lda     PEND
+        asl     a
+        asl     a
+        asl     a
+        tax
+NISN2:  ldy     SNAPC,x
+        lda     $0000,y
+        sta     FNTX
+        inx
+        cpx     #SNAPN
+        beq     NISN3
+        txa
+        and     #7
+        bne     NISN2
+        inc     PEND
+        rts
+NISN3:  lda     #IW_IDLE
+        sta     PEND
+        LAUNCH  NS_WACK
+        rts
 
 ; WRITE: len, type, stamp, wire, checksum, status -- six bytes.
-NIW:    lda     #NCWRITE
-        ldx     #1
-        jsr     NBEGIN
+NIW:    BEGIN   NCWRITE,1
         lda     #2
         sta     FNTX
         lda     #IR_LEN
@@ -413,52 +543,43 @@ NIW:    lda     #NCWRITE
         lda     FLG
         and     #(~F_STLD)&$FF
         sta     FLG
-        lda     #NS_WACK
-        jmp     NLNCH
-
-; STATUS: parameters (1, 0), each a size byte and a value.
-NIS:    lda     #NCSTAT
-        ldx     #2
-        jsr     NBEGIN
-        lda     #1
-        jsr     FNPB
-        lda     #0
-        jsr     FNPB
-        lda     #NS_SACK
-        jmp     NLNCH
-
-; READ: one record, two bytes.
-NIR:    lda     #NCREAD
-        ldx     #1
-        jsr     NBEGIN
-        lda     #2
-        sta     FNTX
-        lda     #2
-        sta     FNTX
-        lda     #0
-        sta     FNTX
-        lda     #NS_RACK
-        jmp     NLNCH
-
-; ---------------------------------------------------------------------------
-; The answers. Z from NDONE says the cartridge has answered; ACKSEQ is
-; published last, after the reply, its length and the error.
-NDONE:  lda     FNACKS
-        cmp     NSEQ
+        LAUNCH  NS_WACK
         rts
 
-NSWACK: jsr     NDONE
+; READ: one record, two bytes.
+NIR:    BEGIN   NCREAD,1
+        lda     #2
+        sta     FNTX
+        sta     FNTX
+        lda     #0
+        sta     FNTX
+        LAUNCH  NS_RACK
+        rts
+
+; A failed step: forget what we thought was waiting and start again. A dead
+; connection shows up as records that never come, and the watchdog in BOUND
+; is what gives up.
+NFAIL:  lda     NST
+        and     #(~(NST_BL|NST_ST))&$FF
+        sta     NST
+        rts
+
+; ---------------------------------------------------------------------------
+; The answers. ACKSEQ is published last, after the reply, its length and the
+; error, so a match means all of it is readable.
+NSWACK: lda     FNACKS
+        cmp     NSEQ
         bne     NW09
         lda     FNERR
         bne     NFAIL           ; the WRITE stays pending and goes again
         lda     FLG
         and     #(~F_WPEND)&$FF
         sta     FLG
-        lda     #NS_IDLE
-        jmp     NSET
+        SETST   NS_IDLE
 NW09:   rts
 
-NSSACK: jsr     NDONE
+NSSACK: lda     FNACKS
+        cmp     NSEQ
         bne     NW09
         lda     FNERR
         bne     NFAIL
@@ -469,7 +590,18 @@ NSSACK: jsr     NDONE
         bne     NSA1
         lda     #WDMAX
         sta     WDOG
-NSA1:   lda     FNRPLY+NSAVHI
+NSA1:   lda     FLG
+        and     #F_REPR|F_BLOB
+        cmp     #F_REPR
+        bne     NSA0
+        lda     FNRPLY+NSAVHI   ; the guest's wait: all SNAPN bytes, or none
+        bne     NSA2
+        lda     FNRPLY+NSAVLO
+        cmp     #SNAPN
+        bcs     NSA2
+        lda     #0
+        beq     NSA3
+NSA0:   lda     FNRPLY+NSAVHI
         bne     NSA2
         lda     FNRPLY+NSAVLO
         lsr     a               ; bytes to records
@@ -482,39 +614,74 @@ NSA3:   asl     a
         asl     a
         sta     $F1
         lda     NST
-        and     #(~NST_BL)&$FF
+        and     #(~(NST_BL|NST_ST))&$FF
         ora     $F1
-        sta     NST
-        lda     #NS_IDLE
-        jmp     NSET
+        sta     NST             ; ...and the state is IDLE
+        rts
 
-NSRACK: jsr     NDONE
+NSRACK: lda     FNACKS
+        cmp     NSEQ
         bne     NW09
         lda     FNERR
         bne     NFAIL
         lda     FNRXLO
-        cmp     #2
-        bne     NFAIL
-        lda     FNRPLY
+        cmp     #SNAPN
+        bne     NR1
+        lda     NST             ; the snapshot: no transaction until it is
+        and     #(~(NST_BL|NST_ST))&$FF ;   applied, or the next one's reply
+        ora     #NS_APPLY       ;   would paint over it
+        sta     NST
+        rts
+NR1:    cmp     #2
+        beq     NR2
+        jmp     NFAIL
+NR2:    lda     FNRPLY
         sta     N0
         lda     FNRPLY+1
         sta     N1
         lda     NST
+        and     #(~NST_ST)&$FF  ; IDLE
         ora     #NST_NV
         sec
         sbc     #$10            ; one fewer known waiting (it was nonzero)
         sta     NST
-        lda     #NS_IDLE
-        jmp     NSET
+        rts
 
-; A failed step: forget what we thought was waiting and start again. A dead
-; connection shows up as records that never come, and the watchdog in BOUND
-; is what gives up.
-NFAIL:  lda     NST
-        and     #(~NST_BL)&$FF
+; APPLY -- the guest's snapshot, out of the reply window into the cells it
+; came from: the second half of the cells on the first frame, the first half
+; on the next (all 81 at once would not fit an overscan beside the digits).
+; Then the collision latches are cleared, so the frames drawn before GO latch
+; the host's picture and nothing of the old one.
+APPLY:  bne     AP2             ; (Z from the CMP in NETOS: state 4 or 5)
+        ldx     #SNAPN-1
+AP1:    lda     FNRPLY,x
+        ldy     SNAPC,x
+        sta     $0000,y
+        dex
+        cpx     #SNAPN/2-1
+        bne     AP1
+        lda     NST
+        and     #(~NST_ST)&$FF
+        ora     #NS_APPLY+1
         sta     NST
-        lda     #NS_IDLE
-        jmp     NSET
+        rts
+AP2:    ldx     #SNAPN/2-1
+AP3:    lda     FNRPLY,x
+        ldy     SNAPC,x
+        sta     $0000,y
+        dex
+        bpl     AP3
+        sta     CXCLR
+        lda     FLG
+        ora     #F_BLOB
+        sta     FLG
+        lda     NST
+        and     #(~NST_ST)&$FF
+        sta     NST             ; IDLE
+        rts
+
+        INCLUDE "cells.inc"
+
 
         ENDIF   ; BKSOLO=0
 

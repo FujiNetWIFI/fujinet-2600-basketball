@@ -31,7 +31,7 @@ adds input latency, which is the honest place for it.
     C->S  $01 HELLO   ver(1)=1, tv(1) 0=NTSC, name(0-8)
     S->C  $05 START   role(1) opp(8) d(1) pad(1)        -- 13 bytes, framed
     C->S  $06 INPUT   stamp(1) wire(1) crc(1) status(1)
-    C->S  $07 SNAP    120 bytes: RAM $80-$F7, a repair's snapshot (host)
+    C->S  $07 SNAP    81 bytes: the checksummed cells, a repair's snapshot (host)
 
 After START the relay sends only two-byte records, unframed:
     [p0 wire][p1 wire]   bit 6 of p0 set: a tick
@@ -39,7 +39,7 @@ After START the relay sends only two-byte records, unframed:
         $01 LEFT   the opponent has gone
         $02 SYNCH  repair: freeze here; you are the host, send SNAP
         $03 SYNCG  repair: freeze here; you are the guest. The next 120 bytes
-                   on the wire are the host's snapshot, then GO.
+                   on the wire are the host's 81-byte snapshot, then GO.
         $04 GO     repair done: carry on
 
 A wire byte: bit 7 fire (1 = up), bit 6 1, bits 5-2 the stick (right left
@@ -72,7 +72,7 @@ T_HELLO, T_START, T_INPUT, T_SNAP = 0x01, 0x05, 0x06, 0x07
 WC_LEFT, WC_SYNCH, WC_SYNCG, WC_GO = 0x01, 0x02, 0x03, 0x04
 PROTO = 1
 TV_NTSC = 0
-SNAP_LEN = 120
+SNAP_LEN = 81                # the checksummed cells (tools/bkstate.py), in order
 IDLE = 0xFF
 RST = 0x01
 
@@ -166,21 +166,29 @@ class Match:
         self.repair = None                  # None, or (stage, deadline)
         # A console's first record takes a STATUS and a READ to fetch, so
         # every match opens with a stall of a frame or three. It says nothing
-        # about the link and must not raise D.
-        self.grace_until = now + GRACE
+        # about the link and must not raise D: GRACE after the start.
         self.stats = collections.Counter()
         self.dlog = []
         for me, them in ((host, guest), (guest, host)):
             me.send(frame(T_START, bytes([me.side]) + them.name.encode().ljust(8, b"\0")
                           + bytes([self.d, 0])))
         log("match: %s (left) vs %s (right), D %d", host.name, guest.name, self.d)
-        # Record 0 presses RESET: the hand-over leaves the game in its attract
-        # screen, and this starts it on both consoles on the same tick. Then
-        # D-1 idle records: the jitter buffer, filled before either needs it.
+        # The consoles show who they are playing for VSFRAMES (two seconds)
+        # after START, then hand over. The stream starts then: record 0
+        # presses RESET, which takes the game out of its attract screen on
+        # both consoles on the same tick, and D-1 idle records behind it fill
+        # the jitter buffer before either needs it.
+        self.started = False
+        self.next_emit = now + a.start_delay
+        self.grace_until = self.next_emit + GRACE
+
+    def begin(self, now):
+        self.started = True
         self.emit(force_reset=True)
         for _ in range(self.d - 1):
             self.emit()
         self.next_emit = now + TICK
+        self.grace_until = now + GRACE
 
     # ------------------------------------------------------------ emitting
     def emit(self, force_reset=False):
@@ -208,6 +216,10 @@ class Match:
                 log("repair: no snapshot from %s in %.0f s, ending the match",
                     self.sides[0].c.name, SNAP_TIMEOUT)
                 self.srv.end_match(self, "repair timed out")
+            return
+        if not self.started:
+            if now >= self.next_emit:
+                self.begin(now)
             return
         while now >= self.next_emit:
             self.emit()
@@ -559,6 +571,9 @@ def parse_args(argv=None):
     ap.add_argument("--lower-after", type=float, default=30.0,
                     help="seconds with no stall before D comes down by one")
     ap.add_argument("--lower-max", type=float, default=240.0)
+    ap.add_argument("--start-delay", type=float, default=2.0,
+                    help="seconds from START to the first record: the consoles' "
+                         "VS screen (VSFRAMES in bkdefs.inc)")
     ap.add_argument("--no-repair", action="store_true",
                     help="report CRC mismatches but do not repair (testing)")
     ap.add_argument("--lobby-url", default="")
