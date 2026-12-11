@@ -8,7 +8,7 @@
 # by frame with breakpoints as the clock, so a run is a function of the ROM and
 # the seed. Never MAME (MAME's TIA mis-draws the k36 kernel).
 
-SCR     ?= /tmp/claude-1000/bk
+SCR     ?= build/scr
 PROBE   := build/bkprobe
 FRAMES  ?= 3000
 FULL    ?= 16400                # a whole 4:00 game, and then some

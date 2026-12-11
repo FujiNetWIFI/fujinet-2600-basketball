@@ -77,14 +77,20 @@ VSW:    ldx     INTIM
         bne     VSW
         stx     WSYNC
         stx     VSYNC
-        lda     #$33
-        sta     TIM64T
+; The vblank's timer is armed LAST, just before the jump: the logic's worst
+; frame reaches the vblank's spin with one tick to spare (bkprobe, the same
+; as stock's), so every cycle between the arm and $F24E counts. Stock spends
+; 3 there; this spends 10, the bank switch being the difference.
 ; X = 0 here, and decimal mode is clear: both are what $F24E expects.
         lda     FLG
         and     #F_STALL
         bne     OSTL
+        lda     #$33
+        sta     TIM64T
         jmp     TOLOGIC
-OSTL:   jmp     TOSTALL
+OSTL:   lda     #$33
+        sta     TIM64T
+        jmp     TOSTALL
 
 ; ===========================================================================
 ; NETVB -- the vblank's spin. Steps the transport while the timer allows,
@@ -244,8 +250,12 @@ CP1:
         and     #(~IW_RST)&$FF
         sta     $F1
 CP2:
-; News is a change, or every eighth tick (the heartbeat, which carries the
-; checksum at stamps both consoles share). $80 AND $1C = 0 is stamp AND 7 = 0.
+; News is a change, a stall to report (the relay paces the stream by them),
+; or every eighth tick (the heartbeat, which carries the checksum at stamps
+; both consoles share). $80 AND $1C = 0 is stamp AND 7 = 0.
+        lda     FLG
+        and     #F_STLD
+        bne     CP3
         lda     $80
         and     #$1C
         beq     CP3
