@@ -14,6 +14,8 @@
  *   SEED=n         the bot's seed
  *   NOBOT=1        no presses at all
  *   FIREAT=s       press FIRE once at that second (the end screen's "again")
+ *   SETAT=s:addr:val[,addr:val..]  set RAM bytes (hex) at that second
+ *   RESETAT=s      press the console's RESET switch at that second (400 ms)
  *   POKEAT=s:addr:n  add n to one RAM byte at that second: a desync, on
  *                  purpose, for the repair to find and mend
  */
@@ -76,9 +78,20 @@ int main(int argc, char **argv)
     int nsnap = 0, si = 0, nobot = getenv("NOBOT") != NULL, ndump = 0, dumpi = 0;
     double dumpat[16];
     double fireat = getenv("FIREAT") ? atof(getenv("FIREAT")) : -1;
-    double pokeat = -1;
+    double pokeat = -1, setat = -1, rstat = getenv("RESETAT") && *getenv("RESETAT") ? atof(getenv("RESETAT")) : -1;
+    int seta[8], setv[8], nset = 0;
+    if (getenv("SETAT") && *getenv("SETAT")) {
+        char *e = getenv("SETAT"), *q;
+        setat = strtod(e, &q);
+        while (*q == ':' || *q == ',') {
+            if (nset == 8) break;
+            seta[nset] = (int)strtol(q + 1, &q, 16);
+            if (*q != ':') break;
+            setv[nset++] = (int)strtol(q + 1, &q, 16);
+        }
+    }
     int pokea = 0, pokev = 0;
-    if (getenv("POKEAT")) sscanf(getenv("POKEAT"), "%lf:%x:%d", &pokeat, &pokea, &pokev);
+    if (getenv("POKEAT") && *getenv("POKEAT")) sscanf(getenv("POKEAT"), "%lf:%x:%d", &pokeat, &pokea, &pokev);
 
     if (argc < 6) {
         fprintf(stderr, "usage: bkrig OUTDIR ROM LIBFUJINET RUNTIME SECS\n");
@@ -163,6 +176,22 @@ int main(int argc, char **argv)
             printf("POKE $%02X: $%02X -> $%02X at %.2f s\n", pokea, v, (uint8_t)(v + pokev), t);
             pokeat = -1;
         }
+        if (setat >= 0 && t >= setat) {
+            for (int k = 0; k < nset; k++) {
+                a2600debug_write(d, (uint16_t)seta[k], (uint8_t)setv[k]);
+                printf("SET $%02X = $%02X at %.2f s\n", seta[k], setv[k], t);
+            }
+            setat = -1;
+        }
+        if (rstat >= 0 && t >= rstat) {
+            uint8_t r81;
+            a2600debug_read(d, 0x81, &r81, 1);
+            a2600session_press(s, A2600_TARGET_SWITCH(A2600_SW_RESET), 1);
+            sleep_us(400000);
+            a2600session_press(s, A2600_TARGET_SWITCH(A2600_SW_RESET), 0);
+            printf("RESET pressed at %.2f s ($81 was $%02X)\n", t, r81);
+            rstat = -1;
+        }
         if (fireat >= 0 && t >= fireat) {
             a2600session_press(s, JOY(FIRE), 1);
             sleep_us(400000);
@@ -195,7 +224,8 @@ int main(int argc, char **argv)
                 if (st) { runs[st < 63 ? st : 63]++; if (st > maxrun) maxrun = st; }
                 int sec = (int)(t - tplay);
                 if (sec != cursec) {
-                    if (cursec >= 0) printf("sec %3d: %2d/%2d logic%s\n", cursec, sec_logic, sec_frames,
+                    if (cursec >= 0) printf("sec %3d: %2d/%2d logic  clock %X:%02X score %02X-%02X run %02X%s\n",
+                                            cursec, sec_logic, sec_frames, ram[7] >> 4, ram[8], ram[9], ram[10], ram[1],
                                             sec_logic < sec_frames - 2 ? "  <--" : "");
                     cursec = sec; sec_logic = sec_frames = 0;
                 }

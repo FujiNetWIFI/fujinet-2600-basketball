@@ -42,6 +42,10 @@
 #include "a2600session.h"
 
 static uint32_t fb[A2600SESSION_FB_WIDTH * A2600SESSION_FB_MAX_HEIGHT];
+/* With the in-process FujiNet on, it takes over stdout and keeps only its
+ * tail: everything this prints goes to OUTDIR/probe.log as well. */
+static FILE *lg;
+#define printf(...) (fprintf(lg ? lg : stdout, __VA_ARGS__), fflush(lg ? lg : stdout))
 
 static void sleep_us(int us)
 {
@@ -177,6 +181,11 @@ int main(int argc, char **argv)
         return 2;
     }
     frames = atoi(argv[3]);
+    if (argc > 5) {
+        char lp[1024];
+        snprintf(lp, sizeof lp, "%s/probe.log", argv[1]);
+        lg = fopen(lp, "w");
+    }
     if (getenv("FRAMEPC")) framepc = (uint16_t)strtol(getenv("FRAMEPC"), NULL, 16);
     nprobe = parse_hex_list(getenv("PROBES"), probes, 8);
     nsnap = 0;

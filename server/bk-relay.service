@@ -1,0 +1,32 @@
+# bk-relay.service -- the Basketball (Atari 2600) netplay relay on
+# fujinet.online:9606, registered with the FujiNet Lobby (appkey 29 = $1D).
+# Laid out like Combat's and Dodge 'Em's beside it (/srv/atari2600, tschak).
+#
+#   make -C server/c strict
+#   sudo install -m 755 -o tschak -g tschak server/c/bk-relay /srv/atari2600/
+#   sudo install -m 644 server/bk-relay.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now bk-relay
+#   sudo ufw allow 9606/tcp
+#
+# The pacing (--d0, --dmin, --dmax, --lower-after) is the relay's alone: the
+# ROM never sees D, so it can be tuned here without a new cartridge image.
+# SIGTERM (systemctl stop) sends the Lobby its "offline" POST first.
+[Unit]
+Description=Atari 2600 Basketball Relay
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=tschak
+Group=tschak
+WorkingDirectory=/srv/atari2600
+ExecStart=/srv/atari2600/bk-relay --port 9606 \
+    --lobby-url http://fujinet.online:8080/server \
+    --lobby-client-url tnfs://apps.irata.online/ATARI-2600/FUJINET/Basketball.bin
+Restart=on-failure
+RestartSec=5
+KillSignal=SIGTERM
+TimeoutStopSec=20
+
+[Install]
+WantedBy=multi-user.target

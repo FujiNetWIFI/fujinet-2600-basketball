@@ -65,11 +65,12 @@ fulldet: solo stockin $(PROBE)
 	    $(PROBE) $(SCR)/b build/bk_solo.bin $(FULL) | tail -2
 	python3 tools/ramcmp.py $(SCR)/stockF.bin $(SCR)/soloF.bin
 
-# frames: every frame 262 lines in the client as built for the network, its
-# boot path included (no FujiNet link: it falls back after the session).
+# frames: every frame's line count in the network build -- the waiting screen
+# on the 36-column kernel, then a match against tools/fake_console.py --
+# breakpoint-clocked, so every frame is counted whatever the host's load.
 frames: all $(PROBE)
-	mkdir -p $(SCR)/f
-	FRAMEPC=109B BANK=1 $(PROBE) $(SCR)/f build/basketball.bin 600 | grep -v '^$$'
+	test/frames.sh $(SCR)/frames
+	grep -h "LINES\|ODD" $(SCR)/frames/w/probe.log $(SCR)/frames/p/probe.log | sort | uniq -c
 
 # sim: the relay's pacing against two modelled consoles (no emulator): the
 # streams must be identical and every input change delivered.

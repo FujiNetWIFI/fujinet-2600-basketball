@@ -41,12 +41,13 @@ import sys
 BANK_SZ = 0x800
 
 # slot in the image -> (listing, the address that slot is mapped at)
-SLOTS = [("build/bkboot.lst", 0x1000),
-         ("build/bkgame.lst", 0x1000),
-         ("build/bknet.lst", 0x1000),
-         ("build/bk_win.lst", 0x1000),
+_B = os.environ.get("BKBUILD", "build")
+SLOTS = [(_B + "/bkboot.lst", 0x1000),
+         (_B + "/bkgame.lst", 0x1000),
+         (_B + "/bknet.lst", 0x1000),
+         (_B + "/bk_win.lst", 0x1000),
          (None, 0x1000), (None, 0x1000), (None, 0x1000),   # spare: all $FF
-         ("build/bktail.lst", 0x1800)]
+         (_B + "/bktail.lst", 0x1800)]
 
 # REVIEWED: stock Basketball's own `STA ($F5),Y`, four of them, in the games
 # (slots 1 and 3). Upstream bans the mode because the 6502 reads the address

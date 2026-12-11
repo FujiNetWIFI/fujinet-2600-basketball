@@ -188,9 +188,26 @@ BSTOCK: jsr     BZERO
 
 ; ---------------------------------------------------------------------------
 ; BENDED -- after a match: say why, close, and offer the choice.
+; The kernel first: BCLOSE waits frame by frame through DFRAME, which jumps
+; into the 36-column kernel's banks, and coming out of a match it is off.
 BENDED: jsr     FNARM
-        jsr     BCLOSE
         jsr     BTITLE
+; A match can end with a transaction still out (bank 2's state not IDLE). Its
+; answer must land before the CLOSE is asked: the next sequence number is
+; ACKSEQ + 1, and until then that is the one still in flight, so the old
+; answer would be taken for the CLOSE's. A second at most.
+        lda     NST
+        and     #NST_ST
+        beq     BEN2
+        lda     #60
+        sta     STIMER
+BEN1:   lda     FNACKS
+        cmp     NSEQ
+        beq     BEN2
+        jsr     DFRAME
+        dec     STIMER
+        bne     BEN1
+BEN2:   jsr     BCLOSE
         lda     SERR
         cmp     #SE_LEFT
         bne     BE1
